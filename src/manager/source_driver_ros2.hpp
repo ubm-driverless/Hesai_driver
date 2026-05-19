@@ -31,7 +31,7 @@
 #pragma once
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
-#include <std_msgs/msg/u_int8_multi_array.hpp>
+#include "ubm_interfaces/msg/custom_u_int8_multi_array.hpp"
 #include <sensor_msgs/msg/imu.hpp>
 #include <sstream>
 #include <hesai_ros_driver/msg/udp_frame.hpp>
@@ -65,7 +65,7 @@ public:
   std::shared_ptr<HesaiLidarSdk<LidarPointXYZIRT>> driver_ptr_;
 protected:
   // Save Correction file subscribed by "ros_recv_correction_topic"
-  void ReceiveCorrection(const std_msgs::msg::UInt8MultiArray::SharedPtr msg);
+  void ReceiveCorrection(const ubm_interfaces::msg::CustomUInt8MultiArray::SharedPtr msg);
   // Save packets subscribed by 'ros_recv_packet_topic'
   void ReceivePacket(const hesai_ros_driver::msg::UdpFrame::SharedPtr msg);
   // Used to publish point clouds through 'ros_send_point_cloud_topic'
@@ -89,7 +89,7 @@ protected:
   // Convert packet loss condition into ROS message
   hesai_ros_driver::msg::LossPacket ToRosMsg(const uint32_t& total_packet_count, const uint32_t& total_packet_loss_count);
   // Convert correction string into ROS messages
-  std_msgs::msg::UInt8MultiArray ToRosMsg(const u8Array_t& correction_string);
+  ubm_interfaces::msg::CustomUInt8MultiArray ToRosMsg(const u8Array_t& correction_string);
   // Convert double[512] to float64[512]
   hesai_ros_driver::msg::Firetime ToRosMsg(const double *firetime_correction_);
   // Convert point clouds into ROS messages
@@ -104,12 +104,12 @@ protected:
   double From_degs_To_rads(double degree);
   std::string frame_id_;
 
-  rclcpp::Subscription<std_msgs::msg::UInt8MultiArray>::SharedPtr crt_sub_;
+  rclcpp::Subscription<ubm_interfaces::msg::CustomUInt8MultiArray>::SharedPtr crt_sub_;
   rclcpp::Subscription<hesai_ros_driver::msg::UdpFrame>::SharedPtr pkt_sub_;
   rclcpp::Publisher<hesai_ros_driver::msg::UdpFrame>::SharedPtr pkt_pub_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_;
   rclcpp::Publisher<hesai_ros_driver::msg::Firetime>::SharedPtr firetime_pub_;
-  rclcpp::Publisher<std_msgs::msg::UInt8MultiArray>::SharedPtr crt_pub_;
+  rclcpp::Publisher<ubm_interfaces::msg::CustomUInt8MultiArray>::SharedPtr crt_pub_;
   rclcpp::Publisher<hesai_ros_driver::msg::LossPacket>::SharedPtr loss_pub_;
   rclcpp::Publisher<hesai_ros_driver::msg::Ptp>::SharedPtr ptp_pub_;
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
@@ -142,7 +142,7 @@ inline void SourceDriver::Init(const YAML::Node& config)
     }
 
     if (driver_param.input_param.ros_send_correction_topic != NULL_TOPIC) {
-      crt_pub_ = node_ptr_->create_publisher<std_msgs::msg::UInt8MultiArray>(driver_param.input_param.ros_send_correction_topic, 10);
+      crt_pub_ = node_ptr_->create_publisher<ubm_interfaces::msg::CustomUInt8MultiArray>(driver_param.input_param.ros_send_correction_topic, 10);
     }
   }
   if (! driver_param.input_param.firetimes_path.empty() ) {
@@ -159,7 +159,7 @@ inline void SourceDriver::Init(const YAML::Node& config)
     pkt_sub_ = node_ptr_->create_subscription<hesai_ros_driver::msg::UdpFrame>(driver_param.input_param.ros_recv_packet_topic, 10, 
                               std::bind(&SourceDriver::ReceivePacket, this, std::placeholders::_1));
     if (driver_param.input_param.ros_recv_correction_topic != NULL_TOPIC) {    
-      crt_sub_ = node_ptr_->create_subscription<std_msgs::msg::UInt8MultiArray>(driver_param.input_param.ros_recv_correction_topic, 10, 
+      crt_sub_ = node_ptr_->create_subscription<ubm_interfaces::msg::CustomUInt8MultiArray>(driver_param.input_param.ros_recv_correction_topic, 10, 
                               std::bind(&SourceDriver::ReceiveCorrection, this, std::placeholders::_1));
     }
     driver_param.decoder_param.enable_udp_thread = false;
@@ -331,8 +331,8 @@ inline hesai_ros_driver::msg::UdpFrame SourceDriver::ToRosMsg(const UdpFrame_t& 
   return rs_msg;
 }
 
-inline std_msgs::msg::UInt8MultiArray SourceDriver::ToRosMsg(const u8Array_t& correction_string) {
-  auto msg = std::make_shared<std_msgs::msg::UInt8MultiArray>();
+inline ubm_interfaces::msg::CustomUInt8MultiArray SourceDriver::ToRosMsg(const u8Array_t& correction_string) {
+  auto msg = std::make_shared<ubm_interfaces::msg::CustomUInt8MultiArray>();
   msg->data.resize(correction_string.size());
   std::copy(correction_string.begin(), correction_string.end(), msg->data.begin());
   return *msg;
@@ -389,7 +389,7 @@ inline void SourceDriver::ReceivePacket(const hesai_ros_driver::msg::UdpFrame::S
   }
 }
 
-inline void SourceDriver::ReceiveCorrection(const std_msgs::msg::UInt8MultiArray::SharedPtr msg)
+inline void SourceDriver::ReceiveCorrection(const ubm_interfaces::msg::CustomUInt8MultiArray::SharedPtr msg)
 {
   driver_ptr_->lidar_ptr_->correction_string_.resize(msg->data.size());
   std::copy(msg->data.begin(), msg->data.end(), driver_ptr_->lidar_ptr_->correction_string_.begin());

@@ -133,7 +133,7 @@ if($ENV{ROS_VERSION} MATCHES "2")
     find_package(rosidl_typesupport_c REQUIRED) 
     find_package(rosidl_default_generators REQUIRED)
     find_package(builtin_interfaces REQUIRED)
-    find_package(std_msgs REQUIRED)
+    find_package(ubm_interfaces REQUIRED)
     
     rosidl_generate_interfaces(${PROJECT_NAME}
       "msg/msg_ros2/UdpPacket.msg"
@@ -235,6 +235,7 @@ if($ENV{ROS_VERSION} MATCHES "2")
   "rcutils"
   "std_msgs" 
   "sensor_msgs" 
+  "ubm_interfaces"
   # "tf2_geometry_msgs"
   )
 

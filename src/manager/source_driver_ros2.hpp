@@ -32,6 +32,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 #include "ubm_interfaces/msg/custom_u_int8_multi_array.hpp"
+#include "ubm_interfaces/msg/custom_point_cloud2.hpp"
 #include <sensor_msgs/msg/imu.hpp>
 #include <sstream>
 #include <hesai_ros_driver/msg/udp_frame.hpp>
@@ -93,7 +94,7 @@ protected:
   // Convert double[512] to float64[512]
   hesai_ros_driver::msg::Firetime ToRosMsg(const double *firetime_correction_);
   // Convert point clouds into ROS messages
-  sensor_msgs::msg::PointCloud2 ToRosMsg(const LidarDecodedFrame<LidarPointXYZIRT>& frame, const std::string& frame_id);
+  ubm_interfaces::msg::CustomPointCloud2 ToRosMsg(const LidarDecodedFrame<LidarPointXYZIRT>& frame, const std::string& frame_id);
   // Convert packets into ROS messages
   hesai_ros_driver::msg::UdpFrame ToRosMsg(const UdpFrame_t& ros_msg, double timestamp);
   // Convert imu, imu into ROS message
@@ -107,7 +108,7 @@ protected:
   rclcpp::Subscription<ubm_interfaces::msg::CustomUInt8MultiArray>::SharedPtr crt_sub_;
   rclcpp::Subscription<hesai_ros_driver::msg::UdpFrame>::SharedPtr pkt_sub_;
   rclcpp::Publisher<hesai_ros_driver::msg::UdpFrame>::SharedPtr pkt_pub_;
-  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_;
+  rclcpp::Publisher<ubm_interfaces::msg::CustomPointCloud2>::SharedPtr pub_;
   rclcpp::Publisher<hesai_ros_driver::msg::Firetime>::SharedPtr firetime_pub_;
   rclcpp::Publisher<ubm_interfaces::msg::CustomUInt8MultiArray>::SharedPtr crt_pub_;
   rclcpp::Publisher<hesai_ros_driver::msg::LossPacket>::SharedPtr loss_pub_;
@@ -116,6 +117,10 @@ protected:
 
   //spin thread while Receive data from ROS topic
   boost::thread* subscription_spin_thread_;
+  int64_t frame_count = 0;
+
+  double previous_timestamp_ = 0.0;
+
 };
 inline void SourceDriver::Init(const YAML::Node& config)
 {
@@ -126,7 +131,7 @@ inline void SourceDriver::Init(const YAML::Node& config)
 
   node_ptr_.reset(new rclcpp::Node("hesai_ros_driver_node"));
   if (driver_param.input_param.send_point_cloud_ros) {
-    pub_ = node_ptr_->create_publisher<sensor_msgs::msg::PointCloud2>(driver_param.input_param.ros_send_point_topic, 10);
+    pub_ = node_ptr_->create_publisher<ubm_interfaces::msg::CustomPointCloud2>(driver_param.input_param.ros_send_point_topic, 10);
   }
   if (driver_param.input_param.send_imu_ros) {
     imu_pub_ = node_ptr_->create_publisher<sensor_msgs::msg::Imu>(driver_param.input_param.ros_send_imu_topic, 10);
@@ -246,9 +251,9 @@ inline void SourceDriver::SendImuConfig(const LidarImuData& msg)
   imu_pub_->publish(ToRosMsg(msg));
 }
 
-inline sensor_msgs::msg::PointCloud2 SourceDriver::ToRosMsg(const LidarDecodedFrame<LidarPointXYZIRT>& frame, const std::string& frame_id)
+inline ubm_interfaces::msg::CustomPointCloud2 SourceDriver::ToRosMsg(const LidarDecodedFrame<LidarPointXYZIRT>& frame, const std::string& frame_id)
 {
-  sensor_msgs::msg::PointCloud2 ros_msg;
+  ubm_interfaces::msg::CustomPointCloud2 ros_msg;
   uint32_t points_number = (frame.fParam.IsMultiFrameFrequency() == 0) ? frame.points_num : frame.multi_points_num;
   uint32_t packet_number = (frame.fParam.IsMultiFrameFrequency() == 0) ? frame.packet_num : frame.multi_packet_num;
   LidarPointXYZIRT *pPoints = (frame.fParam.IsMultiFrameFrequency() == 0) ? frame.points : frame.multi_points;
@@ -257,30 +262,30 @@ inline sensor_msgs::msg::PointCloud2 SourceDriver::ToRosMsg(const LidarDecodedFr
   double frame_end_timestamp = (frame.fParam.IsMultiFrameFrequency() == 0) ? frame.frame_end_timestamp : frame.multi_frame_end_timestamp;
   const char *prefix = (frame.fParam.IsMultiFrameFrequency() == 0) ? "raw" : "multi";
   int fields = 6;
-  ros_msg.fields.clear();
-  ros_msg.fields.reserve(fields);
-  ros_msg.width = points_number; 
-  ros_msg.height = 1; 
+  ros_msg.point_cloud.fields.clear();
+  ros_msg.point_cloud.fields.reserve(fields);
+  ros_msg.point_cloud.width = points_number; 
+  ros_msg.point_cloud.height = 1; 
 
   int offset = 0;
-  offset = addPointField(ros_msg, "x", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
-  offset = addPointField(ros_msg, "y", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
-  offset = addPointField(ros_msg, "z", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
-  offset = addPointField(ros_msg, "intensity", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
-  offset = addPointField(ros_msg, "ring", 1, sensor_msgs::msg::PointField::UINT16, offset);
-  offset = addPointField(ros_msg, "timestamp", 1, sensor_msgs::msg::PointField::FLOAT64, offset);
+  offset = addPointField(ros_msg.point_cloud, "x", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
+  offset = addPointField(ros_msg.point_cloud, "y", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
+  offset = addPointField(ros_msg.point_cloud, "z", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
+  offset = addPointField(ros_msg.point_cloud, "intensity", 1, sensor_msgs::msg::PointField::FLOAT32, offset);
+  offset = addPointField(ros_msg.point_cloud, "ring", 1, sensor_msgs::msg::PointField::UINT16, offset);
+  offset = addPointField(ros_msg.point_cloud, "timestamp", 1, sensor_msgs::msg::PointField::FLOAT64, offset);
 
-  ros_msg.point_step = offset;
-  ros_msg.row_step = ros_msg.width * ros_msg.point_step;
-  ros_msg.is_dense = false;
-  ros_msg.data.resize(points_number * ros_msg.point_step);
+  ros_msg.point_cloud.point_step = offset;
+  ros_msg.point_cloud.row_step = ros_msg.point_cloud.width * ros_msg.point_cloud.point_step;
+  ros_msg.point_cloud.is_dense = false;
+  ros_msg.point_cloud.data.resize(points_number * ros_msg.point_cloud.point_step);
 
-  sensor_msgs::PointCloud2Iterator<float> iter_x_(ros_msg, "x");
-  sensor_msgs::PointCloud2Iterator<float> iter_y_(ros_msg, "y");
-  sensor_msgs::PointCloud2Iterator<float> iter_z_(ros_msg, "z");
-  sensor_msgs::PointCloud2Iterator<float> iter_intensity_(ros_msg, "intensity");
-  sensor_msgs::PointCloud2Iterator<uint16_t> iter_ring_(ros_msg, "ring");
-  sensor_msgs::PointCloud2Iterator<double> iter_timestamp_(ros_msg, "timestamp");
+  sensor_msgs::PointCloud2Iterator<float> iter_x_(ros_msg.point_cloud, "x");
+  sensor_msgs::PointCloud2Iterator<float> iter_y_(ros_msg.point_cloud, "y");
+  sensor_msgs::PointCloud2Iterator<float> iter_z_(ros_msg.point_cloud, "z");
+  sensor_msgs::PointCloud2Iterator<float> iter_intensity_(ros_msg.point_cloud, "intensity");
+  sensor_msgs::PointCloud2Iterator<uint16_t> iter_ring_(ros_msg.point_cloud, "ring");
+  sensor_msgs::PointCloud2Iterator<double> iter_timestamp_(ros_msg.point_cloud, "timestamp");
   for (size_t i = 0; i < points_number; i++)
   {
     LidarPointXYZIRT point = pPoints[i];
@@ -307,7 +312,23 @@ inline sensor_msgs::msg::PointCloud2 SourceDriver::ToRosMsg(const LidarDecodedFr
   } else {
     printf("does not support timestamps greater than 19 January 2038 03:14:07 (now %lf)\n", frame_start_timestamp);
   }
+
+  double current_timestamp = (frame.fParam.IsMultiFrameFrequency() == 0) ? frame.frame_start_timestamp : frame.multi_frame_start_timestamp;
+  // --- ADD DELTA T CALCULATION HERE ---
+  if (previous_timestamp_ == 0.0) {
+    // If this is the very first frame, there is no previous message to compare to.
+    ros_msg.header.delta_t = 0.0; 
+  } else {
+    // Calculate difference in seconds, then multiply by 1e9 for nanoseconds
+    ros_msg.header.delta_t = (current_timestamp - previous_timestamp_) * 1e9;
+  }
+  
+  // Save this frame's timestamp so the NEXT frame can use it
+  previous_timestamp_ = current_timestamp;
+
+
   ros_msg.header.frame_id = frame_id_;
+  ros_msg.header.frame_number = frame_count++;
   return ros_msg;
 }
 
